@@ -1,6 +1,6 @@
 const ORIGIN = 'https://generativelanguage.googleapis.com';
-const PREFERRED_MODEL = 'gemini-4-hydrogen';
-const REPLACEMENTS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-4-neon', 'gemini-4-carbon'];
+const PREFERRED_MODEL = 'gemini-3.1-flash-lite';
+const REPLACEMENTS = ['gemini-3.5-flash', 'gemini-4-hydrogen', 'gemini-4-neon', 'gemini-4-carbon'];
 
 type ChatMessage = { role?: string; content?: string };
 

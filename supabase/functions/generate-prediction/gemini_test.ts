@@ -9,7 +9,7 @@ Deno.test('uses preferred Gemini model and keeps the key out of the URL', async 
   const mock: typeof fetch = async (url, init) => {
     calls++;
     const address = String(url);
-    assert(address.endsWith('/models/gemini-4-hydrogen:generateContent'), 'preferred model changed');
+    assert(address.endsWith('/models/gemini-3.1-flash-lite:generateContent'), 'preferred model changed');
     assert(!address.includes('synthetic-gemini-key') && !new URL(address).searchParams.has('key'), 'key leaked into URL');
     const headers = new Headers(init?.headers);
     assert(headers.get('x-goog-api-key') === 'synthetic-gemini-key', 'key header missing');
@@ -63,18 +63,18 @@ Deno.test('overloaded preferred model fails over to the next catalog model', asy
     calls.push(String(url));
     if (String(url).includes('/models?')) {
       return Response.json({ models: [
-        { name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] },
         { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent'] },
       ] });
     }
-    if (String(url).includes('gemini-4-hydrogen')) {
+    if (String(url).includes('gemini-3.1-flash-lite')) {
       return Response.json({ error: { status: 'UNAVAILABLE', code: 503 } }, { status: 503 });
     }
     return Response.json({ candidates: [{ content: { parts: [{ text: 'report' }] } }] });
   };
   const result = await requestGeminiCompletion('synthetic-gemini-key', { messages: [] }, mock);
   assert(result.ok, 'fallback model should answer');
-  assert(calls.some((url) => url.endsWith('/models/gemini-3.1-flash-lite:generateContent')), 'must leave the overloaded model');
+  assert(calls.some((url) => url.endsWith('/models/gemini-3.5-flash:generateContent')), 'must leave the overloaded model');
   assert(textFromGemini(await result.json()) === 'report', 'fallback report missing');
 });
 
