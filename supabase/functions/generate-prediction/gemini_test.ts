@@ -45,8 +45,8 @@ Deno.test('recovers a missing model from the Gemini catalog', async () => {
   assert(textFromGemini(await result.json()) === 'report', 'thought text leaked into the report');
 });
 
-Deno.test('does not retry auth, quota, or unrelated 404 errors', async () => {
-  for (const [status, error] of [[401, 'UNAUTHENTICATED'], [429, 'RESOURCE_EXHAUSTED'], [404, 'PERMISSION_DENIED']] as const) {
+Deno.test('does not retry auth or unrelated 404 errors', async () => {
+  for (const [status, error] of [[401, 'UNAUTHENTICATED'], [404, 'PERMISSION_DENIED']] as const) {
     let calls = 0;
     const mock: typeof fetch = async () => {
       calls++;
@@ -55,6 +55,27 @@ Deno.test('does not retry auth, quota, or unrelated 404 errors', async () => {
     const result = await requestGeminiCompletion('synthetic-gemini-key', {}, mock);
     assert(result.status === status && calls === 1, `unexpected retry for ${status}`);
   }
+});
+
+Deno.test('overloaded preferred model fails over to the next catalog model', async () => {
+  const calls: string[] = [];
+  const mock: typeof fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('/models?')) {
+      return Response.json({ models: [
+        { name: 'models/gemini-4-hydrogen', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] },
+      ] });
+    }
+    if (String(url).includes('gemini-4-hydrogen')) {
+      return Response.json({ error: { status: 'UNAVAILABLE', code: 503 } }, { status: 503 });
+    }
+    return Response.json({ candidates: [{ content: { parts: [{ text: 'report' }] } }] });
+  };
+  const result = await requestGeminiCompletion('synthetic-gemini-key', { messages: [] }, mock);
+  assert(result.ok, 'fallback model should answer');
+  assert(calls.some((url) => url.endsWith('/models/gemini-3.1-flash-lite:generateContent')), 'must leave the overloaded model');
+  assert(textFromGemini(await result.json()) === 'report', 'fallback report missing');
 });
 
 Deno.test('preserves failure when no supported Gemini model is accessible', async () => {

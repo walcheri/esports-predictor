@@ -1,6 +1,6 @@
 const ORIGIN = 'https://generativelanguage.googleapis.com';
 const PREFERRED_MODEL = 'gemini-4-hydrogen';
-const REPLACEMENTS = ['gemini-4-neon', 'gemini-4-carbon', 'gemini-3.5-flash'];
+const REPLACEMENTS = ['gemini-3.1-flash-lite', 'gemini-3.5-flash', 'gemini-4-neon', 'gemini-4-carbon'];
 
 type ChatMessage = { role?: string; content?: string };
 
@@ -22,8 +22,8 @@ export async function requestGeminiCompletion(
     signal: AbortSignal.timeout(180_000),
   });
 
-  const response = await complete(PREFERRED_MODEL);
-  if (!(await modelMissing(response))) return response;
+  let response = await complete(PREFERRED_MODEL);
+  if (!(await shouldFailover(response))) return response;
 
   const modelsResponse = await fetcher(`${ORIGIN}/v1beta/models?pageSize=1000`, {
     headers,
@@ -39,10 +39,12 @@ export async function requestGeminiCompletion(
       return name && Array.isArray(methods) && methods.includes('generateContent') ? [name] : [];
     }),
   );
-  const replacement = REPLACEMENTS.find((model) => available.has(model));
-  if (!replacement) return response;
-  console.log('Gemini preferred model unavailable; retrying with:', replacement);
-  return complete(replacement);
+  for (const replacement of REPLACEMENTS.filter((model) => available.has(model))) {
+    console.log('Gemini preferred model unavailable; retrying with:', replacement);
+    response = await complete(replacement);
+    if (!(await shouldFailover(response))) return response;
+  }
+  return response;
 }
 
 function geminiBody(payload: Record<string, unknown>): Record<string, unknown> {
@@ -73,6 +75,13 @@ async function modelMissing(response: Response): Promise<boolean> {
   if (response.status !== 404) return false;
   const error = await response.clone().json().catch(() => null);
   return error?.error?.status === 'NOT_FOUND';
+}
+
+async function shouldFailover(response: Response): Promise<boolean> {
+  if (await modelMissing(response) || response.status === 503) return true;
+  if (response.status !== 429) return false;
+  const error = await response.clone().json().catch(() => null);
+  return error?.error?.status === 'RESOURCE_EXHAUSTED';
 }
 
 export function textFromGemini(body: unknown): string {
