@@ -19,7 +19,7 @@ export async function requestGeminiCompletion(
     method: 'POST',
     headers,
     body,
-    signal: AbortSignal.timeout(90_000),
+    signal: AbortSignal.timeout(180_000),
   });
 
   const response = await complete(PREFERRED_MODEL);
@@ -63,6 +63,8 @@ function geminiBody(payload: Record<string, unknown>): Record<string, unknown> {
     generationConfig: {
       temperature: typeof payload.temperature === 'number' ? payload.temperature : 0.7,
       maxOutputTokens: typeof payload.max_tokens === 'number' ? payload.max_tokens : 8192,
+      // Cap reasoning so the report text is still returned inside the output budget.
+      thinkingConfig: { thinkingBudget: 512 },
     },
   };
 }

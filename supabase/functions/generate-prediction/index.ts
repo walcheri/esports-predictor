@@ -139,7 +139,7 @@ serve(async (req) => {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: 6000,
+        max_tokens: 8192,
         temperature: 0.7,
     });
 
