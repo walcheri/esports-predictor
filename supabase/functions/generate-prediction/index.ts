@@ -1,6 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { requestGroqCompletion } from './groq.ts';
+import { requestGeminiCompletion, textFromGemini } from './gemini.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -52,11 +52,11 @@ serve(async (req) => {
     const { matchData } = await req.json();
     if (!matchData) throw new Error('Match data is required');
 
-    const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY');
-    if (!GROQ_API_KEY) {
-      console.error('GROQ_API_KEY not configured');
+    const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
+    if (!GEMINI_API_KEY) {
+      console.error('GEMINI_API_KEY not configured');
       return new Response(
-        JSON.stringify({ error: 'Groq API key not configured' }),
+        JSON.stringify({ error: 'Gemini API key not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -70,7 +70,7 @@ serve(async (req) => {
     const format = matchData.format || 'Bo3';
     const startTime = matchData.startTime || 'TBD';
 
-    console.log('Starting Groq prediction:', teamA, 'vs', teamB, '| Game:', game);
+    console.log('Starting Gemini prediction:', teamA, 'vs', teamB, '| Game:', game);
 
     const h2h = matchData.headToHead?.length > 0 
       ? JSON.stringify(matchData.headToHead, null, 2) 
@@ -132,9 +132,9 @@ serve(async (req) => {
 - НЕТ сырых таблиц с |
 - Финальный прогноз выдели жирным: **${teamA} — XX% | ${teamB} — YY%**`;
 
-    console.log('Sending request to Groq API...');
+    console.log('Sending request to Gemini API...');
 
-    const response = await requestGroqCompletion(GROQ_API_KEY, {
+    const response = await requestGeminiCompletion(GEMINI_API_KEY, {
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
@@ -144,35 +144,34 @@ serve(async (req) => {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error('Groq error:', response.status, errorText);
+      console.error('Gemini error status:', response.status);
 
       if (response.status === 429) {
         return new Response(
-          JSON.stringify({ error: 'Превышен лимит запросов Groq. Попробуйте позже.' }),
+          JSON.stringify({ error: 'Превышен лимит запросов Gemini. Попробуйте позже.' }),
           { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-      if (response.status === 402 || response.status === 401) {
+      if (response.status === 402 || response.status === 401 || response.status === 403) {
         return new Response(
-          JSON.stringify({ error: 'Ошибка авторизации Groq. Проверьте API ключ.' }),
+          JSON.stringify({ error: 'Ошибка авторизации Gemini. Проверьте API ключ.' }),
           { status: response.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
       return new Response(
         JSON.stringify({ error: response.status === 404
-          ? 'В аккаунте Groq нет доступной модели для прогноза. Проверьте доступ к моделям.'
-          : 'Сервис прогнозов Groq временно недоступен. Попробуйте позже.' }),
+          ? 'В аккаунте Gemini нет доступной модели для прогноза. Проверьте доступ к моделям.'
+          : 'Сервис прогнозов Gemini временно недоступен. Попробуйте позже.' }),
         { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const data = await response.json();
-    console.log('Groq response received');
+    console.log('Gemini response received');
 
-    const rawReport = data.choices?.[0]?.message?.content || '';
-    if (!rawReport) throw new Error('Пустой ответ от Groq');
+    const rawReport = textFromGemini(data);
+    if (!rawReport) throw new Error('Пустой ответ от Gemini');
 
     let report = rawReport
       .replace(/\|[^\n]*\|/g, '')
