@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import { useParams, Link } from "react-router-dom";
-import { predictionSchema, failureMessage } from "@/lib/prediction";
+import {
+  predictionSchema,
+  failureMessage,
+  type PredictionResult,
+} from "@/lib/prediction";
 import { Header } from "@/components/Header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -12,11 +16,20 @@ import {
   displayTime,
   statusLabel,
 } from "@/lib/catalogue";
+
+function shownPercent(probability: number): number {
+  return Math.min(99, Math.max(1, Math.round(probability * 100)));
+}
+
 export default function Match() {
   const { id } = useParams();
   const { user } = useAuth();
   const [match, setMatch] = useState<DisplayMatch | null>(null),
     [message, setMessage] = useState(""),
+    [opinion, setOpinion] = useState<Extract<
+      PredictionResult,
+      { status: "GEMINI_OPINION" }
+    > | null>(null),
     [busy, setBusy] = useState(false);
   const userId = user?.id;
   const generation = useRef(0);
@@ -29,6 +42,7 @@ export default function Match() {
     let active = true;
     setMatch(null);
     setBusy(false);
+    setOpinion(null);
     setMessage("");
     if (!enabled || !userId) {
       setMessage("Для каталога нужен вход и разрешённый источник данных.");
@@ -64,12 +78,18 @@ export default function Match() {
       );
       if (error) throw error;
       const result = predictionSchema.parse(data);
-      if (current === generation.current)
-        setMessage(
-          result.status === "INSUFFICIENT_DATA"
-            ? "Прогноз не сформирован: недостаточно подтверждённой истории и проверки модели."
-            : "Источник отключён (PROVIDER_DISABLED).",
-        );
+      if (current !== generation.current) return;
+      if (result.status === "GEMINI_OPINION") {
+        setOpinion(result);
+        setMessage("");
+        return;
+      }
+      setOpinion(null);
+      setMessage(
+        result.status === "INSUFFICIENT_DATA"
+          ? "Прогноз не сформирован: недостаточно подтверждённой истории и проверки модели."
+          : "Источник отключён (PROVIDER_DISABLED).",
+      );
     } catch (error) {
       const text = await failureMessage(error);
       if (current === generation.current) setMessage(text);
@@ -77,7 +97,7 @@ export default function Match() {
       if (current === generation.current) setBusy(false);
     }
   };
-  // No LLM percentages and no client-authored prediction persistence.
+  // The Gemini opinion is shown on this page only and is not saved as a forecast.
   return (
     <div className="min-h-screen bg-background">
       <Header />
@@ -135,10 +155,23 @@ export default function Match() {
               <h2 className="text-xl font-bold">Прогноз</h2>
               <p>
                 INSUFFICIENT_DATA — недостаточно проверенных исторических
-                данных. Модель ещё не прошла независимый исторический бэктест.
+                данных. Калиброванная модель ещё не прошла независимый
+                исторический бэктест.
               </p>
+              {opinion && match.team1 && match.team2 && (
+                <>
+                  <p>{opinion.summary}</p>
+                  <p>
+                    Оценка Gemini ({opinion.model}): {match.team1.name}{" "}
+                    {shownPercent(opinion.team1Probability)}% ·{" "}
+                    {match.team2.name}{" "}
+                    {100 - shownPercent(opinion.team1Probability)}%. Это не
+                    калиброванная вероятность.
+                  </p>
+                </>
+              )}
               <Button disabled={busy} onClick={explain}>
-                Почему нет вероятности?
+                Сформировать оценку Gemini
               </Button>
             </Card>
           </>

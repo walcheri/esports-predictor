@@ -10,8 +10,18 @@ export const predictionSchema = z.discriminatedUnion("status", [
     reason: z.string().min(1),
     probability: z.null(),
   }),
+  z.object({
+    status: z.literal("GEMINI_OPINION"),
+    reason: z.literal("UNVERIFIED_LANGUAGE_MODEL"),
+    probability: z.null(),
+    model: z.string().regex(/^gemini-[a-z0-9.-]{1,80}$/),
+    team1Probability: z.number().gt(0).lt(1),
+    summary: z.string().min(1).max(500),
+  }),
 ]);
+export type PredictionResult = z.infer<typeof predictionSchema>;
 // No production OK variant until a reviewed model and server-side immutable history exist.
+// GEMINI_OPINION is an unverified language-model comment; its probability field stays null.
 export const errorLabels: Record<string, string> = {
   EXTERNAL_DATA_DISABLED: "Источник отключён до проверки (PROVIDER_DISABLED).",
   PROVIDER_NOT_CONFIGURED: "Источник не настроен (PROVIDER_DISABLED).",

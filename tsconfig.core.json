@@ -18,6 +18,7 @@
   "include": [
     "supabase/functions/_shared/**/*.ts",
     "supabase/functions/generate-prediction/groq.ts",
+    "supabase/functions/generate-prediction/gemini.ts",
     "scripts/backtest.ts",
     "tests/**/*.test.ts",
     "src/lib/catalogue.ts",

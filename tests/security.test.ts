@@ -51,6 +51,29 @@ test("Groq preferred model and account catalog recovery preserved and metered", 
   assert.equal((await run(request())).status,200); assert.equal(reservations,3);
   assert.deepEqual(models,["llama-3.3-70b-versatile","llama-3.1-8b-instant"]);
 });
+test("each provider call reserves its own approved destination", async () => {
+  const reserved: string[] = [];
+  const seen: string[] = [];
+  const run = secure("gemini", async (_body, _fetch, _user, pay) => {
+    await pay("pandascore")("https://api.pandascore.co/matches/1");
+    await pay("gemini")("https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent", { method: "POST" });
+    return new Response(null, { status: 204 });
+  }, {
+    enabled: true, authenticate: async () => "synthetic-user",
+    reserve: async (_user, resource) => { reserved.push(resource); return true; },
+    fetcher: async (input) => { seen.push(String(input)); return Response.json({}); },
+  });
+  assert.equal((await run(request())).status, 204);
+  assert.deepEqual(reserved, ["pandascore", "gemini"]);
+  assert.equal(seen.length, 2);
+});
+test("gemini destination rejects another provider before reservation", async () => {
+  let calls = 0;
+  const run = secure("gemini", async (_body, fetcher) => fetcher("https://api.groq.com/openai/v1/chat/completions"), {
+    enabled: true, authenticate: async () => "user", reserve: async () => { calls++; return true; }, fetcher: fetch,
+  });
+  assert.equal((await run(request())).status, 500); assert.equal(calls, 0);
+});
 test("unapproved destination is rejected before reservation",async()=>{
   let calls=0;
   const run=secure("groq",async(_b,f)=>f("https://attacker.invalid"),{
