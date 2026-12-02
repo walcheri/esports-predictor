@@ -82,8 +82,21 @@ serve(async (req) => {
       ? JSON.stringify(matchData.team1Recent, null, 2) 
       : 'Используй свои знания';
     const team2Recent = matchData.team2Recent?.length > 0 
-      ? JSON.stringify(matchData.team2Recent, null, 2) 
+      ? JSON.stringify(matchData.team2Recent, null, 2)
       : 'Используй свои знания';
+    const rosterLine = (players: unknown) => {
+      if (!Array.isArray(players)) return '';
+      return players.flatMap((player) => {
+        if (!player || typeof player !== 'object' || typeof player.name !== 'string' || !player.name.trim()) return [];
+        const role = typeof player.role === 'string' && player.role && player.role !== 'Player' ? ` (${player.role})` : '';
+        return [`${player.name.trim()}${role}`];
+      }).join(', ');
+    };
+    const team1Roster = rosterLine(matchData.team1?.players);
+    const team2Roster = rosterLine(matchData.team2?.players);
+    const suppliedRosters = [team1Roster && `${teamA}: ${team1Roster}`, team2Roster && `${teamB}: ${team2Roster}`]
+      .filter(Boolean)
+      .join('; ');
 
     const systemPrompt = `Ты — лучший в мире русскоязычный аналитик киберспорта (стиль: launders + YNk + Thorin). 
 Пиши подробно, убедительно, с драматургией и абзацами. Объём — минимум 1500 слов. 
@@ -99,12 +112,13 @@ serve(async (req) => {
 - Карты: ${mapStats}
 - Последние матчи ${teamA}: ${team1Recent}
 - Последние матчи ${teamB}: ${team2Recent}
+- Составы: ${suppliedRosters || 'не переданы'}
 
 ## ОБЯЗАТЕЛЬНАЯ СТРУКТУРА ОТЧЁТА:
 
 ## 📊 Составы команд и ключевые игроки
-(Каждый игрок: ник, роль (${config.roles.join('/')}), рейтинг/KDA, стиль игры. Используй реальные актуальные составы из своих знаний.)
-В начале блока укажи: "📊 Составы сканированы с ${config.sources} на февраль 2026"
+(Каждый игрок: ник, роль (${config.roles.join('/')}), рейтинг/KDA, стиль игры. ${suppliedRosters ? 'Используй только игроков из блока «Составы». Не заменяй их и не добавляй бывших игроков.' : 'Используй реальные актуальные составы из своих знаний.'})
+В начале блока укажи: "${suppliedRosters ? '📊 Составы загружены из Cito' : `📊 Составы сканированы с ${config.sources} на февраль 2026`}"
 
 ## ⚔️ История личных встреч
 (Минимум 5-10 встреч с датами и счётом, текстом — НЕ таблицей)
