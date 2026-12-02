@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "security:secrets": "node scripts/check-secrets.mjs",
     "dataset": "tsx scripts/dataset.ts",
-    "probe": "tsx scripts/probe.ts"
+    "probe": "tsx scripts/probe.ts",
+    "cito": "tsx scripts/cito.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -97,6 +98,7 @@
     "vite": "^6.4.6"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.12"
     },
