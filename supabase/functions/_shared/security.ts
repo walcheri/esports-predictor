@@ -2,7 +2,7 @@
 export class GateError extends Error {
   constructor(public status: number, public code: string) { super(code); }
 }
-export type Resource = "groq" | "pandascore" | "grid" | "artemox";
+export type Resource = "groq" | "pandascore" | "grid" | "artemox" | "gemini";
 export type GateDependencies = {
   enabled: boolean;
   authenticate: (token: string) => Promise<string | null>;
@@ -12,6 +12,7 @@ export type GateDependencies = {
 const hosts: Record<Resource, string> = {
   groq: "api.groq.com", pandascore: "api.pandascore.co",
   grid: "api.grid.gg", artemox: "api.artemox.com",
+  gemini: "generativelanguage.googleapis.com",
 };
 export const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -40,7 +41,8 @@ export async function readJson(req: Request, maximum = 32768): Promise<unknown> 
   try { return JSON.parse(new TextDecoder().decode(bytes)); }
   catch { throw new GateError(400, "INVALID_JSON"); }
 }
-export type SecuredHandler = (body: unknown, paidFetch: typeof fetch, userId: string) => Promise<Response>;
+export type PaidFetch = (resource: Resource) => typeof fetch;
+export type SecuredHandler = (body: unknown, paidFetch: typeof fetch, userId: string, pay: PaidFetch) => Promise<Response>;
 export function secure(resource: Resource, handler: SecuredHandler, deps: GateDependencies) {
   return async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response(null, { headers: cors });
@@ -52,19 +54,19 @@ export function secure(resource: Resource, handler: SecuredHandler, deps: GateDe
       const userId = await deps.authenticate(header.slice(7));
       if (!userId) throw new GateError(401, "AUTH_INVALID");
       const body = await readJson(req);
-      const paidFetch: typeof fetch = async (input, init) => {
+      const pay: PaidFetch = (destination) => async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
-        if (url.protocol !== "https:" || url.hostname !== hosts[resource] || url.port || url.username || url.password) {
+        if (url.protocol !== "https:" || url.hostname !== hosts[destination] || url.port || url.username || url.password) {
           throw new GateError(500, "PROVIDER_DESTINATION_REJECTED");
         }
         // Never refund uncertain attempts; this also charges recovery/catalog calls.
-        if (!await deps.reserve(userId, resource)) throw new GateError(429, "BUDGET_EXHAUSTED");
+        if (!await deps.reserve(userId, destination)) throw new GateError(429, "BUDGET_EXHAUSTED");
         return deps.fetcher(input, {
           ...init, redirect: "error",
           signal: init?.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)]) : AbortSignal.timeout(15000),
         });
       };
-      return await handler(body, paidFetch, userId);
+      return await handler(body, pay(resource), userId, pay);
     } catch (error) {
       return error instanceof GateError ? json({ error: error.code }, error.status)
         : json({ error: "UPSTREAM_OR_GATE_UNAVAILABLE" }, 503);

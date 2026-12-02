@@ -97,6 +97,7 @@
     "vite": "^6.4.6"
   },
   "overrides": {
+    "cross-spawn": "7.1.2",
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.12"
     },

@@ -120,13 +120,41 @@ test("authenticated partial catalogue, details and mobile layout", async ({
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBeTruthy();
-  await page.getByRole("button", { name: "Почему нет вероятности?" }).click();
+  await page
+    .getByRole("button", { name: "Сформировать оценку Gemini" })
+    .click();
   await expect(page.getByText(/Прогноз не сформирован:/)).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
     path: "test-results/mobile-match.png",
     fullPage: true,
   });
+});
+test("gemini opinion is visible and is not a calibrated probability", async ({
+  page,
+  context,
+}) => {
+  await login(context);
+  await page.route("**/functions/v1/generate-prediction", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: "GEMINI_OPINION",
+        reason: "UNVERIFIED_LANGUAGE_MODEL",
+        probability: null,
+        model: "gemini-4-hydrogen",
+        team1Probability: 0.62,
+        summary: "Это неподтверждённая оценка модели.",
+      }),
+    }),
+  );
+  await page.goto("/match/pandascore:1");
+  await page.getByRole("button", { name: "Сформировать оценку Gemini" }).click();
+  await expect(page.getByText("Это неподтверждённая оценка модели.")).toBeVisible();
+  await expect(page.getByText(/Fixture A 62%/)).toBeVisible();
+  await expect(page.getByText(/Fixture B 38%/)).toBeVisible();
+  await expect(page.getByText(/не калиброванная вероятность/)).toBeVisible();
 });
 test("provider error is visible instead of a zero-match success", async ({
   page,

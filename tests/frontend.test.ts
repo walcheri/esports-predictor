@@ -46,6 +46,25 @@ test("prediction abstention never becomes 50/50; unsafe provider messages not di
   assert.throws(() =>
     predictionSchema.parse({ status: "OK", probability: 0.9 }),
   );
+  const opinion = predictionSchema.parse({
+    status: "GEMINI_OPINION",
+    reason: "UNVERIFIED_LANGUAGE_MODEL",
+    probability: null,
+    model: "gemini-4-hydrogen",
+    team1Probability: 0.62,
+    summary: "Неподтверждённая оценка.",
+  });
+  assert.equal(opinion.status === "GEMINI_OPINION" && opinion.probability, null);
+  assert.throws(() =>
+    predictionSchema.parse({
+      status: "GEMINI_OPINION",
+      reason: "UNVERIFIED_LANGUAGE_MODEL",
+      probability: 0.62,
+      model: "gemini-4-hydrogen",
+      team1Probability: 0.62,
+      summary: "Неподтверждённая оценка.",
+    }),
+  );
   assert.match(
     await failureMessage({
       context: Response.json({ error: "BUDGET_EXHAUSTED" }),

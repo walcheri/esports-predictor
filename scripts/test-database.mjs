@@ -23,6 +23,12 @@ try {
   await sql.unsafe(migration); await sql.unsafe(migration); // idempotent
   const stageE=await readFile("supabase/migrations/202611270001_stage_e_history_and_waitlist.sql","utf8");
   await sql.unsafe(stageE);await sql.unsafe(stageE);
+  const gemini=await readFile("supabase/migrations/20261203120000_gemini_provider_budget.sql","utf8");
+  await sql.unsafe(gemini);await sql.unsafe(gemini);
+  const geminiPolicy=await sql`SELECT enabled,daily_attempts FROM public.provider_budget_policy WHERE resource='gemini'`;
+  assert.equal(geminiPolicy.length,1);
+  assert.equal(geminiPolicy[0].enabled,false);
+  assert.equal(geminiPolicy[0].daily_attempts,0);
   const a="00000000-0000-4000-8000-000000000001", b="00000000-0000-4000-8000-000000000002";
   await sql`INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES (${a},'a@example.invalid','{}'),(${b},'b@example.invalid','{}')`;
   const asUser = (user, action) => sql.begin(async tx => {
