@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "security:secrets": "node scripts/check-secrets.mjs",
     "dataset": "tsx scripts/dataset.ts",
-    "probe": "tsx scripts/probe.ts"
+    "probe": "tsx scripts/probe.ts",
+    "cito": "tsx scripts/cito.ts"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
