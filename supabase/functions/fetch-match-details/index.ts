@@ -1,5 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { fetchCitoRosters } from './cito.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -232,6 +233,7 @@ serve(async (req) => {
     const PANDA_SCORE_TOKEN = Deno.env.get('PANDA_SCORE_TOKEN');
     const ARTEMOX_API_KEY = Deno.env.get('ARTEMOX_API_KEY');
     const GRID_API_KEY = Deno.env.get('GRID_API_KEY');
+    const CITO_API_KEY = Deno.env.get('CITO_API_KEY');
     
     if (!PANDA_SCORE_TOKEN) {
       console.error('PANDA_SCORE_TOKEN not configured');
@@ -337,58 +339,60 @@ serve(async (req) => {
       }
     }
 
-    // Merge players from PandaScore and Artemox
-    // Try to get roster data from GRID for CS2/Dota 2
+    const pandaTeam1 = team1Players.slice(0, 10).map((p: any) => ({
+      name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim(),
+      role: p.role || 'Player',
+      image: p.image_url || '',
+    }));
+    const pandaTeam2 = team2Players.slice(0, 10).map((p: any) => ({
+      name: p.name || `${p.first_name || ''} ${p.last_name || ''}`.trim(),
+      role: p.role || 'Player',
+      image: p.image_url || '',
+    }));
+    const artemoxTeam1 = (artemoxData.team1?.players || []).map((p: any) => ({
+      name: p.name || p.nick || 'Unknown',
+      role: p.role || 'Player',
+      image: '',
+      kda: p.kda || null,
+    }));
+    const artemoxTeam2 = (artemoxData.team2?.players || []).map((p: any) => ({
+      name: p.name || p.nick || 'Unknown',
+      role: p.role || 'Player',
+      image: '',
+      kda: p.kda || null,
+    }));
+
+    const citoRosters = CITO_API_KEY
+      ? await fetchCitoRosters(gameName, team1Name, team2Name, CITO_API_KEY)
+      : { team1: [], team2: [] };
+
     let gridRosters: { team1Players: any[]; team2Players: any[]; source: 'grid' | null } = {
       team1Players: [],
       team2Players: [],
       source: null,
     };
-    
-    if (isGRIDEligible(gameName) && GRID_API_KEY && (team1Players.length === 0 || team2Players.length === 0)) {
+    const citoMissedASide = citoRosters.team1.length === 0 || citoRosters.team2.length === 0;
+    if (citoMissedASide && isGRIDEligible(gameName) && GRID_API_KEY && (pandaTeam1.length === 0 || pandaTeam2.length === 0)) {
       console.log(`Game ${gameName} is GRID-eligible, fetching rosters from GRID...`);
       gridRosters = await fetchGRIDRosters(team1Name, team2Name, gameName, GRID_API_KEY);
     }
 
-    // Priority: GRID > PandaScore > Artemox
-    let mergedTeam1Players: any[] = [];
-    let mergedTeam2Players: any[] = [];
-    let rostersSource: 'grid' | 'pandascore' | 'artemox' | null = null;
-    
-    if (gridRosters.source === 'grid' && (gridRosters.team1Players.length > 0 || gridRosters.team2Players.length > 0)) {
-      // Use GRID rosters
-      mergedTeam1Players = gridRosters.team1Players.length > 0 ? gridRosters.team1Players : [];
-      mergedTeam2Players = gridRosters.team2Players.length > 0 ? gridRosters.team2Players : [];
+    const fallback = (cito: any[], grid: any[], panda: any[], artemox: any[]) =>
+      cito.length ? cito : grid.length ? grid : panda.length ? panda : artemox;
+    const mergedTeam1Players = fallback(citoRosters.team1, gridRosters.team1Players, pandaTeam1, artemoxTeam1);
+    const mergedTeam2Players = fallback(citoRosters.team2, gridRosters.team2Players, pandaTeam2, artemoxTeam2);
+    const usedCito = mergedTeam1Players === citoRosters.team1 || mergedTeam2Players === citoRosters.team2;
+    let rostersSource: 'cito' | 'grid' | 'pandascore' | 'artemox' | null = null;
+    if (usedCito) {
+      rostersSource = 'cito';
+      console.log('Using Cito rosters');
+    } else if (gridRosters.source === 'grid' && (gridRosters.team1Players.length > 0 || gridRosters.team2Players.length > 0)) {
       rostersSource = 'grid';
       console.log('Using GRID rosters');
-    } else if (team1Players.length > 0 || team2Players.length > 0) {
-      // Use PandaScore rosters
-      mergedTeam1Players = team1Players.slice(0, 10).map((p: any) => ({
-        name: p.name || `${p.first_name} ${p.last_name}`.trim(),
-        role: p.role || 'Player',
-        image: p.image_url || '',
-      }));
-      mergedTeam2Players = team2Players.slice(0, 10).map((p: any) => ({
-        name: p.name || `${p.first_name} ${p.last_name}`.trim(),
-        role: p.role || 'Player',
-        image: p.image_url || '',
-      }));
+    } else if (pandaTeam1.length > 0 || pandaTeam2.length > 0) {
       rostersSource = 'pandascore';
       console.log('Using PandaScore rosters');
-    } else if (artemoxData.team1?.players || artemoxData.team2?.players) {
-      // Use Artemox rosters as fallback
-      mergedTeam1Players = (artemoxData.team1?.players || []).map((p: any) => ({
-        name: p.name || p.nick || 'Unknown',
-        role: p.role || 'Player',
-        image: '',
-        kda: p.kda || null,
-      }));
-      mergedTeam2Players = (artemoxData.team2?.players || []).map((p: any) => ({
-        name: p.name || p.nick || 'Unknown',
-        role: p.role || 'Player',
-        image: '',
-        kda: p.kda || null,
-      }));
+    } else if (artemoxTeam1.length > 0 || artemoxTeam2.length > 0) {
       rostersSource = 'artemox';
       console.log('Using Artemox rosters');
     }

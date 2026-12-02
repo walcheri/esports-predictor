@@ -1,6 +1,6 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { requestGroqCompletion } from './groq.ts';
+import { requestGeminiCompletion, textFromGemini } from './gemini.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -52,11 +52,11 @@ serve(async (req) => {
     const { matchData } = await req.json();
     if (!matchData) throw new Error('Match data is required');
 
-    const GROQ_API_KEY = Deno.env.get('GROQ_API_KEY');
-    if (!GROQ_API_KEY) {
-      console.error('GROQ_API_KEY not configured');
+    const GEMINI_API_KEY = Deno.env.get('GEMINI_API_KEY');
+    if (!GEMINI_API_KEY) {
+      console.error('GEMINI_API_KEY not configured');
       return new Response(
-        JSON.stringify({ error: 'Groq API key not configured' }),
+        JSON.stringify({ error: 'Gemini API key not configured' }),
         { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
@@ -70,7 +70,7 @@ serve(async (req) => {
     const format = matchData.format || 'Bo3';
     const startTime = matchData.startTime || 'TBD';
 
-    console.log('Starting Groq prediction:', teamA, 'vs', teamB, '| Game:', game);
+    console.log('Starting Gemini prediction:', teamA, 'vs', teamB, '| Game:', game);
 
     const h2h = matchData.headToHead?.length > 0 
       ? JSON.stringify(matchData.headToHead, null, 2) 
@@ -82,8 +82,21 @@ serve(async (req) => {
       ? JSON.stringify(matchData.team1Recent, null, 2) 
       : 'Используй свои знания';
     const team2Recent = matchData.team2Recent?.length > 0 
-      ? JSON.stringify(matchData.team2Recent, null, 2) 
+      ? JSON.stringify(matchData.team2Recent, null, 2)
       : 'Используй свои знания';
+    const rosterLine = (players: unknown) => {
+      if (!Array.isArray(players)) return '';
+      return players.flatMap((player) => {
+        if (!player || typeof player !== 'object' || typeof player.name !== 'string' || !player.name.trim()) return [];
+        const role = typeof player.role === 'string' && player.role && player.role !== 'Player' ? ` (${player.role})` : '';
+        return [`${player.name.trim()}${role}`];
+      }).join(', ');
+    };
+    const team1Roster = rosterLine(matchData.team1?.players);
+    const team2Roster = rosterLine(matchData.team2?.players);
+    const suppliedRosters = [team1Roster && `${teamA}: ${team1Roster}`, team2Roster && `${teamB}: ${team2Roster}`]
+      .filter(Boolean)
+      .join('; ');
 
     const systemPrompt = `Ты — лучший в мире русскоязычный аналитик киберспорта (стиль: launders + YNk + Thorin). 
 Пиши подробно, убедительно, с драматургией и абзацами. Объём — минимум 1500 слов. 
@@ -99,12 +112,13 @@ serve(async (req) => {
 - Карты: ${mapStats}
 - Последние матчи ${teamA}: ${team1Recent}
 - Последние матчи ${teamB}: ${team2Recent}
+- Составы: ${suppliedRosters || 'не переданы'}
 
 ## ОБЯЗАТЕЛЬНАЯ СТРУКТУРА ОТЧЁТА:
 
 ## 📊 Составы команд и ключевые игроки
-(Каждый игрок: ник, роль (${config.roles.join('/')}), рейтинг/KDA, стиль игры. Используй реальные актуальные составы из своих знаний.)
-В начале блока укажи: "📊 Составы сканированы с ${config.sources} на февраль 2026"
+(Каждый игрок: ник, роль (${config.roles.join('/')}), рейтинг/KDA, стиль игры. ${suppliedRosters ? 'Используй только игроков из блока «Составы». Не заменяй их и не добавляй бывших игроков.' : 'Используй реальные актуальные составы из своих знаний.'})
+В начале блока укажи: "${suppliedRosters ? '📊 Составы загружены из Cito' : `📊 Составы сканированы с ${config.sources} на февраль 2026`}"
 
 ## ⚔️ История личных встреч
 (Минимум 5-10 встреч с датами и счётом, текстом — НЕ таблицей)
@@ -132,47 +146,46 @@ serve(async (req) => {
 - НЕТ сырых таблиц с |
 - Финальный прогноз выдели жирным: **${teamA} — XX% | ${teamB} — YY%**`;
 
-    console.log('Sending request to Groq API...');
+    console.log('Sending request to Gemini API...');
 
-    const response = await requestGroqCompletion(GROQ_API_KEY, {
+    const response = await requestGeminiCompletion(GEMINI_API_KEY, {
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: 6000,
+        max_tokens: 8192,
         temperature: 0.7,
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
-      console.error('Groq error:', response.status, errorText);
+      console.error('Gemini error status:', response.status);
 
       if (response.status === 429) {
         return new Response(
-          JSON.stringify({ error: 'Превышен лимит запросов Groq. Попробуйте позже.' }),
+          JSON.stringify({ error: 'Превышен лимит запросов Gemini. Попробуйте позже.' }),
           { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
-      if (response.status === 402 || response.status === 401) {
+      if (response.status === 402 || response.status === 401 || response.status === 403) {
         return new Response(
-          JSON.stringify({ error: 'Ошибка авторизации Groq. Проверьте API ключ.' }),
+          JSON.stringify({ error: 'Ошибка авторизации Gemini. Проверьте API ключ.' }),
           { status: response.status, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 
       return new Response(
         JSON.stringify({ error: response.status === 404
-          ? 'В аккаунте Groq нет доступной модели для прогноза. Проверьте доступ к моделям.'
-          : 'Сервис прогнозов Groq временно недоступен. Попробуйте позже.' }),
+          ? 'В аккаунте Gemini нет доступной модели для прогноза. Проверьте доступ к моделям.'
+          : 'Сервис прогнозов Gemini временно недоступен. Попробуйте позже.' }),
         { status: 503, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
       );
     }
 
     const data = await response.json();
-    console.log('Groq response received');
+    console.log('Gemini response received');
 
-    const rawReport = data.choices?.[0]?.message?.content || '';
-    if (!rawReport) throw new Error('Пустой ответ от Groq');
+    const rawReport = textFromGemini(data);
+    if (!rawReport) throw new Error('Пустой ответ от Gemini');
 
     let report = rawReport
       .replace(/\|[^\n]*\|/g, '')
