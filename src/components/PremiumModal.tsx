@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Crown, Sparkles, Check, Zap, Users, BarChart3, Infinity, Clock } from "lucide-react";
+import { Crown, Sparkles, Check, Zap, Infinity, Clock } from "lucide-react";
 import {
   Dialog,
   DialogContent,
@@ -18,8 +18,6 @@ interface PremiumModalProps {
 }
 
 const features = [
-  { icon: Users, text: "Реальные названия и логотипы всех команд (даже в квалификациях)" },
-  { icon: BarChart3, text: "Полные составы игроков с KDA и стилем игры" },
   { icon: Zap, text: "Коэффициенты и live-статистика" },
   { icon: Infinity, text: "Неограниченное количество прогнозов" },
   { icon: Clock, text: "Приоритетная генерация и история матчей" },

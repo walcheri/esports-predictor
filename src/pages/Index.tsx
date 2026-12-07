@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Header } from "@/components/Header";
 import { Gamepad2, Sword, Trophy, Target } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { matchHasNamedTeams } from "@/lib/teamName";
 import { toast } from "sonner";
 
 const games = [
@@ -55,8 +56,8 @@ const Index = () => {
             }),
           ]);
 
-          const todayCount = todayRes.data?.matches?.length ?? 0;
-          const liveCount = liveRes.data?.matches?.length ?? 0;
+          const todayCount = todayRes.data?.matches?.filter(matchHasNamedTeams).length ?? 0;
+          const liveCount = liveRes.data?.matches?.filter(matchHasNamedTeams).length ?? 0;
 
           updates[game.id] = { today: todayCount, live: liveCount };
         }

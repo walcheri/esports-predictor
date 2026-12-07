@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { ArrowLeft } from "lucide-react";
+import { matchHasNamedTeams } from "@/lib/teamName";
 import { toZonedTime, format } from "date-fns-tz";
 import { startOfDay, endOfDay, addDays, isWithinInterval, parseISO } from "date-fns";
 
@@ -81,14 +82,15 @@ export default function Matches() {
 
   // Client-side date filtering with Moscow timezone
   const filteredMatches = useMemo(() => {
-    if (date === "all") return allMatches;
+    const namedMatches = allMatches.filter(matchHasNamedTeams);
+    if (date === "all") return namedMatches;
 
     const moscowTz = "Europe/Moscow";
     const nowMoscow = toZonedTime(new Date(), moscowTz);
     const todayStart = startOfDay(nowMoscow);
     const todayEnd = endOfDay(nowMoscow);
 
-    return allMatches.filter((match) => {
+    return namedMatches.filter((match) => {
       if (!match.startTime) return false;
 
       // Parse the match start time and convert to Moscow timezone

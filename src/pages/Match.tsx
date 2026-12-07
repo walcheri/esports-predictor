@@ -259,6 +259,13 @@ export default function Match() {
           {matchData.team1.players?.length > 0 || matchData.team2.players?.length > 0 ? (
             <div className="mb-8">
               {/* GRID Badge */}
+              {matchData.rostersSource === 'cito' && (
+                <div className="flex items-center justify-center gap-2 mb-4">
+                  <Badge className="bg-primary/20 text-primary border-primary/50">
+                    Актуальные составы Cito
+                  </Badge>
+                </div>
+              )}
               {matchData.rostersSource === 'grid' && (
                 <div className="flex items-center justify-center gap-2 mb-4">
                   <Badge className="bg-primary/20 text-primary border-primary/50">
