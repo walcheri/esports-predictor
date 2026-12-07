@@ -166,7 +166,8 @@ async function fetchFromPandaScore(
         isQualifier,
         source: 'pandascore',
       };
-    });
+    })
+    .filter((match) => !match.isQualifier);
 }
 
 serve(async (req) => {

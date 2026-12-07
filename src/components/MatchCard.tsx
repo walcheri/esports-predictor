@@ -9,6 +9,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ArrowRight, Circle, HelpCircle } from "lucide-react";
+import { isUnnamedTeam } from "@/lib/teamName";
 
 interface MatchCardProps {
   id: string;
@@ -27,25 +28,7 @@ interface MatchCardProps {
   isQualifier?: boolean;
 }
 
-// Helper to detect if team is a qualifier/unknown team
-const isQualifierTeam = (name: string | null | undefined): boolean => {
-  if (!name) return true;
-  const lowerName = name.toLowerCase().trim();
-  return (
-    lowerName === "team 1" ||
-    lowerName === "team 2" ||
-    lowerName === "team a" ||
-    lowerName === "team b" ||
-    lowerName === "qualifier" ||
-    lowerName === "tbd" ||
-    lowerName === "tba" ||
-    lowerName === "to be determined" ||
-    lowerName === "to be announced" ||
-    lowerName.startsWith("qualifier team") ||
-    lowerName.includes("winner of") ||
-    lowerName.includes("loser of")
-  );
-};
+const isQualifierTeam = isUnnamedTeam;
 
 // Get display name for qualifier team
 const getQualifierDisplayName = (name: string | null | undefined, position: "A" | "B"): string => {

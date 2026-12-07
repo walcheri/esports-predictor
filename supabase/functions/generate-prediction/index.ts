@@ -1,6 +1,7 @@
 import "https://deno.land/x/xhr@0.1.0/mod.ts";
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { requestGeminiCompletion, textFromGemini } from './gemini.ts';
+import { headToHeadSection, omitUnsourcedHeadToHead, omitUnsourcedRoster, trustedHeadToHeadMeetings } from './facts.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -72,9 +73,8 @@ serve(async (req) => {
 
     console.log('Starting Gemini prediction:', teamA, 'vs', teamB, '| Game:', game);
 
-    const h2h = matchData.headToHead?.length > 0 
-      ? JSON.stringify(matchData.headToHead, null, 2) 
-      : 'Нет данных — сгенерируй на основе своих знаний';
+    const headToHeadMeetings = trustedHeadToHeadMeetings(matchData);
+    const h2hSection = headToHeadSection(headToHeadMeetings);
     const mapStats = matchData.mapWinrates 
       ? JSON.stringify(matchData.mapWinrates, null, 2) 
       : 'Сгенерируй реалистичные проценты';
@@ -89,7 +89,8 @@ serve(async (req) => {
       return players.flatMap((player) => {
         if (!player || typeof player !== 'object' || typeof player.name !== 'string' || !player.name.trim()) return [];
         const role = typeof player.role === 'string' && player.role && player.role !== 'Player' ? ` (${player.role})` : '';
-        return [`${player.name.trim()}${role}`];
+        const rating = typeof player.rating === 'number' ? `, рейтинг Cito ${player.rating}` : '';
+        return [`${player.name.trim()}${role}${rating}`];
       }).join(', ');
     };
     const team1Roster = rosterLine(matchData.team1?.players);
@@ -97,18 +98,26 @@ serve(async (req) => {
     const suppliedRosters = [team1Roster && `${teamA}: ${team1Roster}`, team2Roster && `${teamB}: ${team2Roster}`]
       .filter(Boolean)
       .join('; ');
+    const rosterLabel = matchData.rostersSource === 'cito'
+      ? '📊 Составы загружены из Cito'
+      : '📊 Составы загружены из переданных данных';
+    const rosterSection = suppliedRosters
+      ? `## 📊 Составы команд и ключевые игроки
+В начале блока укажи: "${rosterLabel}"
+Перечисли только игроков из блока «Составы»: ник, роль и рейтинг Cito, если он указан. Не добавляй бывших игроков, не меняй ники и не придумывай рейтинг, KDA или стиль, которых нет в этих данных. Не пиши, что состав взят с ${config.sources}.`
+      : `## 📊 Составы команд и ключевые игроки
+Не пиши этот раздел и не оставляй заголовок. Cito не передал состав. Не придумывай ники, роли, рейтинги, KDA и стиль игры. Не ссылайся на ${config.sources} как на источник состава.`;
 
     const systemPrompt = `Ты — лучший в мире русскоязычный аналитик киберспорта (стиль: launders + YNk + Thorin). 
-Пиши подробно, убедительно, с драматургией и абзацами. Объём — минимум 1500 слов. 
-Никогда не пиши "допустим", "предположим", "Игрок 1/2", "данных нет".
-Всегда используй реальные ники игроков и данные из своих знаний о киберспорте.
-Адаптируй терминологию под ${game}: ${config.terms}.
-Источники: ${config.sources}.`;
+Пиши подробно, убедительно, с драматургией и абзацами. Объём — минимум 1500 слов, но не за счёт выдуманных фактов. 
+Не пиши "допустим", "предположим", "Игрок 1/2".
+Личные встречи описывай только по переданному списку PandaScore или Cito. Если задание запрещает раздел истории, не пиши его и не упоминай прошлые очные матчи.
+Составы описывай только по переданному списку. Если задание запрещает раздел составов, не пиши его и не называй игроков.
+Адаптируй терминологию под ${game}: ${config.terms}.`;
 
     const userPrompt = `Сделай детальный анализ матча **${teamA}** vs **${teamB}** (${game}, ${tournament}, ${format}, ${startTime}).
 
 Доступные данные:
-- H2H: ${h2h}
 - Карты: ${mapStats}
 - Последние матчи ${teamA}: ${team1Recent}
 - Последние матчи ${teamB}: ${team2Recent}
@@ -116,12 +125,9 @@ serve(async (req) => {
 
 ## ОБЯЗАТЕЛЬНАЯ СТРУКТУРА ОТЧЁТА:
 
-## 📊 Составы команд и ключевые игроки
-(Каждый игрок: ник, роль (${config.roles.join('/')}), рейтинг/KDA, стиль игры. ${suppliedRosters ? 'Используй только игроков из блока «Составы». Не заменяй их и не добавляй бывших игроков.' : 'Используй реальные актуальные составы из своих знаний.'})
-В начале блока укажи: "${suppliedRosters ? '📊 Составы загружены из Cito' : `📊 Составы сканированы с ${config.sources} на февраль 2026`}"
+${rosterSection}
 
-## ⚔️ История личных встреч
-(Минимум 5-10 встреч с датами и счётом, текстом — НЕ таблицей)
+${h2hSection}
 
 ## 🔥 Текущая форма и психология
 (Последние 5 матчей каждой команды, тренды, тильт/мотивация)
@@ -187,7 +193,10 @@ serve(async (req) => {
     const rawReport = textFromGemini(data);
     if (!rawReport) throw new Error('Пустой ответ от Gemini');
 
-    let report = rawReport
+    let report = omitUnsourcedRoster(
+      omitUnsourcedHeadToHead(rawReport, headToHeadMeetings),
+      Boolean(suppliedRosters),
+    )
       .replace(/\|[^\n]*\|/g, '')
       .replace(/[-|]{4,}/g, '')
       .replace(/\n\s*\n\s*\n/g, '\n\n')

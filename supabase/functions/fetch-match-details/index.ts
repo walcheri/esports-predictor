@@ -407,22 +407,15 @@ serve(async (req) => {
       return mapMatches.length > 0 ? Math.round((wins / mapMatches.length) * 100) : 0;
     };
 
-    // Merge H2H from PandaScore and Artemox
+    // Only PandaScore meetings are trusted. Cito does not supply head-to-head, and Artemox must not invent one.
     const pandaScoreH2H = headToHead.slice(0, 10).map((m: any) => ({
       date: new Date(m.scheduled_at || m.begin_at).toLocaleDateString('ru-RU'),
       winner: m.winner_id === team1Id ? team1Name : team2Name,
       score: m.results?.map((r: any) => r.score).join('-') || 'N/A',
     }));
 
-    const mergedH2H = pandaScoreH2H.length > 0 ? pandaScoreH2H : artemoxData.h2h;
-    
-    const team1H2HWins = headToHead.length > 0 
-      ? headToHead.filter((m: any) => m.winner_id === team1Id).length
-      : artemoxData.h2h.filter((m: any) => m.winner?.toLowerCase().includes(team1Name.toLowerCase().split(' ')[0])).length;
-    
-    const team2H2HWins = headToHead.length > 0
-      ? headToHead.filter((m: any) => m.winner_id === team2Id).length
-      : artemoxData.h2h.filter((m: any) => m.winner?.toLowerCase().includes(team2Name.toLowerCase().split(' ')[0])).length;
+    const team1H2HWins = headToHead.filter((m: any) => m.winner_id === team1Id).length;
+    const team2H2HWins = headToHead.filter((m: any) => m.winner_id === team2Id).length;
 
     // Transform match details
     const matchDetails = {
@@ -448,9 +441,10 @@ serve(async (req) => {
       bestOf: match.number_of_games || 1,
       
       headToHead: {
-        matches: mergedH2H,
+        matches: pandaScoreH2H,
         team1Wins: team1H2HWins,
         team2Wins: team2H2HWins,
+        source: pandaScoreH2H.length > 0 ? 'pandascore' : null,
       },
       
       mapWinrates: {
@@ -476,7 +470,7 @@ serve(async (req) => {
       enrichedWithArtemox: needsFallback && (artemoxData.team1 !== null || artemoxData.team2 !== null),
     };
 
-    console.log('Final match details:', team1Name, 'vs', team2Name, '| Players:', mergedTeam1Players.length, '/', mergedTeam2Players.length, '| H2H:', mergedH2H.length);
+    console.log('Final match details:', team1Name, 'vs', team2Name, '| Players:', mergedTeam1Players.length, '/', mergedTeam2Players.length, '| H2H:', pandaScoreH2H.length);
 
     return new Response(
       JSON.stringify(matchDetails),

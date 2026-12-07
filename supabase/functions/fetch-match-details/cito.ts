@@ -7,6 +7,7 @@ export type CitoPlayer = {
   role: string;
   image: string;
   source: 'cito';
+  rating?: number;
 };
 
 type TeamHit = {
@@ -161,6 +162,14 @@ function roleLabel(value: unknown): string {
   return ROLE_LABELS[role.toLowerCase()] || role;
 }
 
+function shortenedQuery(name: string): string | null {
+  const parts = fold(name).split(/[^a-z0-9]+/).filter(Boolean);
+  const kept = parts.filter((part) => !DROPPED_WORDS.has(part));
+  const short = kept.join(" ");
+  if (!short || short === fold(name).trim() || short.length < 2) return null;
+  return short;
+}
+
 function departed(row: Record<string, unknown>, now: number): boolean {
   if (row.isActive === false) return true;
   const status = text(row.status).toLowerCase();
@@ -175,9 +184,12 @@ function departed(row: Record<string, unknown>, now: number): boolean {
 export function playersFromRoster(body: unknown, now = Date.now()): CitoPlayer[] {
   const members = rosterEntries(body).flatMap((entry) => {
     const row = record(entry);
-    if (!row || departed(row, now)) return [];
+    if (!row) return [];
     const role = text(row.role) || text(row.position);
     if (STAFF_ROLE.test(role) || BENCH_ROLE.test(role)) return [];
+    const active = !departed(row, now);
+    const lastKnown = row.lastKnown === true;
+    if (!active && !lastKnown) return [];
     const nested = record(row.player);
     const name = text(row.playerNickname)
       || text(row.alias)
@@ -192,22 +204,30 @@ export function playersFromRoster(body: unknown, now = Date.now()): CitoPlayer[]
     const image = placeholder
       ? ''
       : text(row.playerImageUrl) || text(row.imageUrl) || text(row.avatar_url) || text(nested?.imageUrl);
+    const rating = typeof row.rating === "number" && Number.isFinite(row.rating) ? row.rating : undefined;
     return [{
       name,
       role: roleLabel(role),
       image,
       source: 'cito' as const,
+      rating,
       starter: row.isStarter === true,
+      active,
+      lastKnown,
     }];
   });
-  const starters = members.filter((member) => member.starter);
-  const chosen = starters.length >= 5 ? starters : members;
+  const activeMembers = members.filter((member) => member.active);
+  const pool = activeMembers.length ? activeMembers : members.filter((member) => member.lastKnown);
+  const starters = pool.filter((member) => member.starter);
+  const chosen = starters.length >= 5 ? starters : pool;
   const seen = new Set<string>();
   return chosen.flatMap((member) => {
     const key = member.name.toLowerCase();
     if (seen.has(key)) return [];
     seen.add(key);
-    return [{ name: member.name, role: member.role, image: member.image, source: member.source }];
+    const player: CitoPlayer = { name: member.name, role: member.role, image: member.image, source: member.source };
+    if (member.rating !== undefined) player.rating = member.rating;
+    return [player];
   }).slice(0, 8);
 }
 
@@ -251,8 +271,15 @@ async function rosterForTeam(
   fetcher: typeof fetch,
 ): Promise<CitoPlayer[]> {
   if (!searchable(name)) return [];
-  const search = await citoGet(searchPath(game, name), apiKey, fetcher);
-  const team = search ? pickTeam(name, teamsFromSearch(game, search)) : null;
+  const queries = [name.trim()];
+  const shorter = shortenedQuery(name);
+  if (shorter) queries.push(shorter);
+  let team: TeamHit | null = null;
+  for (const query of queries) {
+    const search = await citoGet(searchPath(game, query), apiKey, fetcher);
+    team = search ? pickTeam(name, teamsFromSearch(game, search)) : null;
+    if (team) break;
+  }
   if (!team) return [];
   if (Array.isArray(team.roster) && team.roster.length) return playersFromRoster(team.roster);
   const path = rosterPath(game, team);

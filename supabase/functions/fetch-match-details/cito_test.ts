@@ -86,6 +86,42 @@ Deno.test('a Valorant search roster is used without a second request', async () 
   assertEquals(calls, ['/api/v1/valorant/teams?q=Sentinels']);
 });
 
+Deno.test('an inactive last-known Cito lineup is kept when nobody is active', () => {
+  const players = playersFromRoster({
+    data: [
+      { playerNickname: 'AdrieN', role: 'rifler', isActive: false, lastKnown: true, rating: 1 },
+      { playerNickname: 'Coach', role: 'coach', isActive: false, lastKnown: true },
+      { playerNickname: 'Old', isActive: false },
+    ],
+  });
+  assertEquals(players.map((player) => player.name), ['AdrieN']);
+  assertEquals(players[0].rating, 1);
+});
+
+Deno.test('a generic team suffix is searched again', async () => {
+  const calls: string[] = [];
+  const fetcher: typeof fetch = async (input) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname + url.search);
+    if (url.search === '?q=LPH+Gaming' || url.search === '?q=LPH%20Gaming') {
+      return Response.json({ data: { teams: [] } });
+    }
+    if (url.pathname.endsWith('/search')) {
+      return Response.json({
+        data: { teams: [{ id: 'cs2-team-13279', name: 'LPH', slug: 'lph' }] },
+      });
+    }
+    return Response.json({
+      data: [{ playerNickname: 'KAD1M', role: 'AWPer', isActive: true, rating: 1.1 }],
+    });
+  };
+  const rosters = await fetchCitoRosters('Counter-Strike', 'LPH Gaming', 'Team 2', 'test-key', fetcher);
+  assertEquals(rosters.team1.map((player: CitoPlayer) => player.name), ['KAD1M']);
+  assertEquals(calls[0], '/api/v1/cs2/search?q=LPH%20Gaming');
+  assertEquals(calls[1], '/api/v1/cs2/search?q=lph');
+  assertEquals(calls[2], '/api/v1/cs2/teams/lph/roster');
+});
+
 Deno.test('CS2 search is followed by the team roster', async () => {
   const calls: string[] = [];
   const fetcher: typeof fetch = async (input) => {
